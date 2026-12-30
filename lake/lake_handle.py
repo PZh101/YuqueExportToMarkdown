@@ -25,19 +25,32 @@ html_text = """
 """
 
 
+def sanitize_path_segment(name):
+    if not name:
+        return ""
+    cleaned = re.sub(r'[<>:"|?*]', "", str(name))
+    cleaned = cleaned.replace("/", "_").replace("\\", "_")
+    return cleaned.strip().rstrip(". ")
+
+
 def remove_invalid_characters(filename):
     p = r"^[a-zA-Z]:"
     prefix = ""
     h = re.match(p, filename)
     if h:
-        regs = h.regs
-        prefix = filename[regs[0][0]:regs[0][1]]
-        filename = filename.replace(prefix, "")
+        prefix = h.group(0)
+        filename = filename[len(prefix):]
     # 定义要移除的字符列表
     invalid_chars = r'[<>:"|?*]'
-    # 使用正则表达式替换不支持的字符为空字符串
-    cleaned_filename = re.sub(invalid_chars, "", filename)
-    return prefix + cleaned_filename
+    parts = re.split(r"([/\\])", filename)
+    cleaned_parts = []
+    for part in parts:
+        if part in ("", "/", "\\", ".", ".."):
+            cleaned_parts.append(part)
+        else:
+            cleaned = re.sub(invalid_chars, "", part).strip().rstrip(". ")
+            cleaned_parts.append(cleaned)
+    return prefix + "".join(cleaned_parts)
 
 
 class MyContext:

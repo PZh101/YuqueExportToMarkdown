@@ -9,7 +9,8 @@ import json
 import yaml
 import os
 import shutil
-from lake.lake_handle import MyParser, MyContext, remove_invalid_characters
+import subprocess
+from lake.lake_handle import MyParser, MyContext, remove_invalid_characters, sanitize_path_segment
 from lake.lake_reader import unpack_lake_book_file
 from lake.failure_result_parser import parse_failure_result
 
@@ -79,16 +80,18 @@ def create_tree_dir(global_context, parent_path, book):
     if book is None:
         return
     uuid = book['uuid']
-    name = book['title']
+    name = sanitize_path_segment(book['title']) or uuid
     file_url = book['url']
+    parent_path = remove_invalid_characters(parent_path.replace("/", os.path.sep))
     if not os.path.exists(parent_path):
-        parent_path = parent_path.replace("/", os.path.sep)
-        parent_path = remove_invalid_characters(parent_path)
         os.makedirs(parent_path, exist_ok=True)
     book_children = global_context.parent_id_and_child.get(uuid)
     global_context.all_file_count += 1
     if file_url != '':
-        ltm = LakeToMd("{}/{}.json".format(global_context.root_path, file_url), target="/".join([parent_path, name]))
+        ltm = LakeToMd(
+            os.path.join(global_context.root_path, "{}.json".format(file_url)),
+            target=os.path.join(parent_path, name),
+        )
         ltm.to_md(global_context)
         global_context.failure_image_download_list += ltm.image_download_failure
         global_context.file_count += 1
@@ -101,9 +104,8 @@ def create_tree_dir(global_context, parent_path, book):
     if not book_children:
         return
     for child in book_children:
-        seg = [x for x in parent_path.split("/")]
-        seg.append(child['title'])
-        create_tree_dir(global_context, "/".join(seg), child)
+        child_title = sanitize_path_segment(child['title']) or child['uuid']
+        create_tree_dir(global_context, os.path.join(parent_path, child_title), child)
 
 
 class LakeToMd:
@@ -124,9 +126,7 @@ class LakeToMd:
 
     def to_md(self, global_context):
         mp = MyParser(self.body_html)
-        name = self.target.split("/")[-1]
-        last_index = self.target.rindex("/")
-        short_target = self.target[:last_index]
+        short_target, name = os.path.split(self.target)
         context = MyContext(filename=name, image_target=short_target, download_image=global_context.download_image, skip_existing=global_context.skip_existing)
         res = mp.handle_descent(mp.soup, context)
         self.image_download_failure += context.failure_images
@@ -140,18 +140,18 @@ class LakeToMd:
 def convert_to_md(global_context, file_path):
     output_path = file_path
     for root_book in global_context.root_books:
-        title = root_book['title']
-        create_tree_dir(global_context, "/".join([output_path, title]), root_book)
+        title = sanitize_path_segment(root_book['title']) or root_book['uuid']
+        create_tree_dir(global_context, os.path.join(output_path, title), root_book)
     print("\n>>> markdown 转换完成")
     # 根据操作系统选择合适的命令打开文件夹
     import platform
     system = platform.system()
     if system == 'Windows':
-        os.system("explorer " + output_path)
+        subprocess.Popen(["explorer", output_path])
     elif system == 'Darwin':  # macOS
-        os.system("open " + output_path)
+        subprocess.Popen(["open", output_path])
     elif system == 'Linux':
-        os.system("xdg-open " + output_path)
+        subprocess.Popen(["xdg-open", output_path])
     else:
         print("未识别的操作系统，无法自动打开输出文件夹")
 
